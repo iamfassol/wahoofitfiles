@@ -52,3 +52,16 @@ progress { width: 100%; height: 14px; accent-color: #fc4c02; }
   .export-actions { justify-content: stretch; }
   .export-actions .button { width: 100%; }
 }
+.info-panel { margin-bottom: 16px; }
+.info-panel h2 { margin: 0 0 8px; font-size: 1.55rem; }
+.info-panel p:last-child { margin-bottom: 0; }
+.toolbar-actions { display: flex; align-items: center; gap: 12px; }
+.compact { min-height: 38px; padding: 0 13px; font-size: .9rem; white-space: nowrap; }
+.download-cell { min-width: 260px; }
+.download-status { display: block; max-width: 260px; margin-top: 7px; white-space: normal; font-size: .8rem; color: #666; }
+.download-status[data-type="success"] { color: #1e662d; }
+.download-status[data-type="error"] { color: #8c2512; }
+@media (max-width: 650px) {
+  .toolbar-actions { align-items: stretch; flex-direction: column; }
+  .download-cell { min-width: 220px; }
+}
