@@ -4,6 +4,7 @@ import {
   refreshSession,
   sessionCookie,
   tokenExpired,
+  wahooFetchWithRetry,
 } from "./_shared.mjs";
 
 function safeId(value) {
@@ -49,7 +50,7 @@ export async function handler(event) {
 
     if (process.env.DEBUG === "true") console.log(`[fit] summary workout=${workoutId}`);
 
-    const summaryResponse = await fetch(
+    const { response: summaryResponse, body: summaryBody } = await wahooFetchWithRetry(
       `https://api.wahooligan.com/v1/workouts/${workoutId}/workout_summary`,
       {
         headers: {
@@ -57,9 +58,10 @@ export async function handler(event) {
           accept: "application/json",
         },
       },
+      { label: `fit summary workout=${workoutId}`, maxAttempts: 6, maxDelaySeconds: 60 },
     );
 
-    const summary = await summaryResponse.json().catch(() => ({}));
+    const summary = summaryBody || {};
     if (summaryResponse.status === 401 || summaryResponse.status === 403) {
       return json(401, { error: "session_expired" }, sessionHeaders);
     }

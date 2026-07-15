@@ -1,4 +1,4 @@
-# Wahoo FIT Exporter 2.1
+# Wahoo FIT Exporter 2.2
 
 Correctif de l'export massif pour les comptes contenant plusieurs centaines d'activités.
 
@@ -35,4 +35,9 @@ L'export est volontairement lent. Pour 485 activités, la temporisation minimale
 
 ## Pourquoi l'export reste piloté par le navigateur
 
-Une Function Netlify unique qui téléchargerait plusieurs centaines de FIT puis renverrait un gros ZIP risquerait de dépasser les limites de durée, de mémoire ou de taille de réponse d'une fonction synchrone. La V2.1 utilise donc des Functions courtes et séquentielles, tandis que le navigateur assemble l'archive.
+Une Function Netlify unique qui téléchargerait plusieurs centaines de FIT puis renverrait un gros ZIP risquerait de dépasser les limites de durée, de mémoire ou de taille de réponse d'une fonction synchrone. La V2.2 utilise donc des Functions courtes et séquentielles, tandis que le navigateur assemble l'archive.
+
+
+## Correctif 2.2
+
+Les fonctions `workouts` et `fit` réessaient désormais elles-mêmes les appels Wahoo limités, en respectant `Retry-After` et avec un délai progressif. Le navigateur conserve également son mécanisme de reprise.

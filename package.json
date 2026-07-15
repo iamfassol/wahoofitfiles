@@ -1,6 +1,6 @@
 {
   "name": "wahoo-fit-exporter-v2-1",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "private": true,
   "type": "module",
   "description": "Netlify : OAuth Wahoo, historique et export massif des fichiers FIT dans un ZIP.",
