@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Wahoo FIT Exporter — V1</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <main class="shell">
+    <header class="hero">
+      <div>
+        <p class="eyebrow">Wahoo Toolbox</p>
+        <h1>Mes activités Wahoo</h1>
+        <p class="subtitle">V1 — connexion sécurisée et consultation de l'historique.</p>
+      </div>
+      <div id="session-actions"></div>
+    </header>
+
+    <section id="message" class="message hidden" role="status"></section>
+
+    <section id="logged-out" class="panel hidden">
+      <h2>Connecter votre compte</h2>
+      <p>Vous serez redirigé vers Wahoo pour autoriser un accès en lecture à votre profil et à vos activités.</p>
+      <a class="button primary" href="/api/auth">Se connecter à Wahoo</a>
+      <p class="fineprint">Le mot de passe Wahoo n'est jamais transmis à ce site.</p>
+    </section>
+
+    <section id="logged-in" class="hidden">
+      <div class="toolbar panel">
+        <div>
+          <strong id="count">Chargement…</strong>
+          <span class="muted">activités trouvées</span>
+        </div>
+        <label>
+          Par page
+          <select id="per-page">
+            <option value="20">20</option>
+            <option value="30" selected>30</option>
+            <option value="50">50</option>
+            <option value="100">100</option>
+          </select>
+        </label>
+      </div>
+
+      <section class="panel table-panel">
+        <div id="loading" class="loading">Chargement des activités…</div>
+        <div class="table-wrap">
+          <table id="workouts-table" class="hidden">
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th>Nom</th>
+                <th>Durée</th>
+                <th>Type</th>
+              </tr>
+            </thead>
+            <tbody id="workouts-body"></tbody>
+          </table>
+        </div>
+        <div id="empty" class="empty hidden">Aucune activité sur cette page.</div>
+      </section>
+
+      <nav class="pagination" aria-label="Pagination">
+        <button id="previous" class="button secondary">← Précédent</button>
+        <span id="page-label">Page 1</span>
+        <button id="next" class="button secondary">Suivant →</button>
+      </nav>
+    </section>
+  </main>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

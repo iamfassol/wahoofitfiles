@@ -1,0 +1,10 @@
+{
+  "name": "wahoo-fit-exporter-v1",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "V1 Netlify : connexion OAuth Wahoo et liste paginée des activités.",
+  "engines": {
+    "node": ">=18"
+  }
+}
