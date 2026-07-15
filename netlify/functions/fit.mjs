@@ -4,7 +4,6 @@ import {
   refreshSession,
   sessionCookie,
   tokenExpired,
-  wahooFetchWithRetry,
 } from "./_shared.mjs";
 
 function safeId(value) {
@@ -50,7 +49,9 @@ export async function handler(event) {
 
     if (process.env.DEBUG === "true") console.log(`[fit] summary workout=${workoutId}`);
 
-    const { response: summaryResponse, body: summaryBody } = await wahooFetchWithRetry(
+    // Pas de boucle d'attente dans la Function : Netlify pourrait la couper avant sa réponse.
+    // Le navigateur reçoit immédiatement un 429 et attend hors de la Function.
+    const summaryResponse = await fetch(
       `https://api.wahooligan.com/v1/workouts/${workoutId}/workout_summary`,
       {
         headers: {
@@ -58,15 +59,13 @@ export async function handler(event) {
           accept: "application/json",
         },
       },
-      { label: `fit summary workout=${workoutId}`, maxAttempts: 6, maxDelaySeconds: 60 },
     );
-
-    const summary = summaryBody || {};
+    const summary = await summaryResponse.clone().json().catch(() => ({}));
     if (summaryResponse.status === 401 || summaryResponse.status === 403) {
       return json(401, { error: "session_expired" }, sessionHeaders);
     }
     if (summaryResponse.status === 429 || summary?.error === "Too Many Requests") {
-      const retryAfter = retryAfterSeconds(summaryResponse);
+      const retryAfter = Number(summary?.retry_after) || retryAfterSeconds(summaryResponse);
       if (process.env.DEBUG === "true") console.warn(`[fit] rate limited workout=${workoutId}; retry-after=${retryAfter}s`);
       return json(429, { error: "Too Many Requests", retry_after: retryAfter }, {
         ...sessionHeaders,

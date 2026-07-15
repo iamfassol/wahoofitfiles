@@ -4,7 +4,6 @@ import {
   refreshSession,
   sessionCookie,
   tokenExpired,
-  wahooFetchWithRetry,
 } from "./_shared.mjs";
 
 function positiveInteger(value, fallback, max) {
@@ -47,18 +46,15 @@ export async function handler(event) {
 
     if (process.env.DEBUG === "true") console.log(`[workouts] GET ${url.pathname}${url.search}`);
 
-    const { response, body } = await wahooFetchWithRetry(
-      url,
-      {
-        headers: {
-          authorization: `Bearer ${session.access_token}`,
-          accept: "application/json",
-        },
+    // Important : cette Function ne doit jamais attendre plusieurs dizaines de secondes.
+    // Elle relaie immédiatement la réponse Wahoo au navigateur, qui gère les pauses et reprises.
+    const response = await fetch(url, {
+      headers: {
+        authorization: `Bearer ${session.access_token}`,
+        accept: "application/json",
       },
-      { label: `workouts page=${page}`, maxAttempts: 6, maxDelaySeconds: 60 },
-    );
-
-    const data = body || {};
+    });
+    const data = await response.clone().json().catch(() => ({}));
     const headers = refreshed ? { "set-cookie": sessionCookie(session) } : {};
 
     if (response.status === 401 || response.status === 403) {
