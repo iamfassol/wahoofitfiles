@@ -21,6 +21,15 @@ function safeFilename(value, fallback) {
   return cleaned || fallback;
 }
 
+function retryAfterSeconds(response) {
+  const raw = response.headers.get("retry-after");
+  if (!raw) return 10;
+  const seconds = Number.parseInt(raw, 10);
+  if (Number.isFinite(seconds)) return Math.max(1, seconds);
+  const date = Date.parse(raw);
+  return Number.isNaN(date) ? 10 : Math.max(1, Math.ceil((date - Date.now()) / 1000));
+}
+
 export async function handler(event) {
   if (event.httpMethod !== "GET") return json(405, { error: "Méthode non autorisée." });
 
@@ -36,6 +45,9 @@ export async function handler(event) {
       session = await refreshSession(session);
       refreshed = true;
     }
+    const sessionHeaders = refreshed ? { "set-cookie": sessionCookie(session) } : {};
+
+    if (process.env.DEBUG === "true") console.log(`[fit] summary workout=${workoutId}`);
 
     const summaryResponse = await fetch(
       `https://api.wahooligan.com/v1/workouts/${workoutId}/workout_summary`,
@@ -49,43 +61,52 @@ export async function handler(event) {
 
     const summary = await summaryResponse.json().catch(() => ({}));
     if (summaryResponse.status === 401 || summaryResponse.status === 403) {
-      return json(401, { error: "session_expired" });
+      return json(401, { error: "session_expired" }, sessionHeaders);
+    }
+    if (summaryResponse.status === 429 || summary?.error === "Too Many Requests") {
+      const retryAfter = retryAfterSeconds(summaryResponse);
+      if (process.env.DEBUG === "true") console.warn(`[fit] rate limited workout=${workoutId}; retry-after=${retryAfter}s`);
+      return json(429, { error: "Too Many Requests", retry_after: retryAfter }, {
+        ...sessionHeaders,
+        "retry-after": String(retryAfter),
+      });
     }
     if (summaryResponse.status === 404 || !summary?.file?.url) {
-      return json(404, { error: "fit_unavailable" });
+      return json(404, { error: "fit_unavailable" }, sessionHeaders);
     }
     if (!summaryResponse.ok) {
-      throw new Error(summary?.error || `Erreur Wahoo (${summaryResponse.status}).`);
+      return json(summaryResponse.status >= 400 ? summaryResponse.status : 502, {
+        error: summary?.error || `Erreur Wahoo (${summaryResponse.status}).`,
+      }, sessionHeaders);
     }
 
     const fileUrl = new URL(summary.file.url);
-    if (fileUrl.protocol !== "https:") {
-      throw new Error("URL FIT Wahoo non sécurisée.");
-    }
+    if (fileUrl.protocol !== "https:") throw new Error("URL FIT Wahoo non sécurisée.");
 
     const fileResponse = await fetch(fileUrl, { redirect: "follow" });
     if (!fileResponse.ok) {
-      throw new Error(`Téléchargement FIT impossible (${fileResponse.status}).`);
+      return json(fileResponse.status >= 400 ? fileResponse.status : 502, {
+        error: `Téléchargement FIT impossible (${fileResponse.status}).`,
+      }, sessionHeaders);
     }
 
     const bytes = Buffer.from(await fileResponse.arrayBuffer());
     const requestedName = event.queryStringParameters?.filename;
     const filename = `${safeFilename(requestedName, `wahoo-${workoutId}`)}.fit`;
 
-    const headers = {
-      "content-type": fileResponse.headers.get("content-type") || "application/vnd.ant.fit",
-      "content-disposition": `attachment; filename="${filename}"`,
-      "cache-control": "private, no-store",
-    };
-    if (refreshed) headers["set-cookie"] = sessionCookie(session);
-
     return {
       statusCode: 200,
-      headers,
+      headers: {
+        "content-type": fileResponse.headers.get("content-type") || "application/vnd.ant.fit",
+        "content-disposition": `attachment; filename="${filename}"`,
+        "cache-control": "private, no-store",
+        ...sessionHeaders,
+      },
       isBase64Encoded: true,
       body: bytes.toString("base64"),
     };
   } catch (error) {
+    console.error(`[fit] workout=${workoutId}`, error);
     return json(500, { error: error.message || "Erreur interne." });
   }
 }
