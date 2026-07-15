@@ -117,27 +117,56 @@ function retryDelay(attempt, retryAfterSeconds = 0) {
 }
 
 async function fetchWithRateLimit(url, options = {}, context = "requête") {
-  const maxAttempts = 9;
+  const maxAttempts = 12;
+
   for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
-    const response = await fetch(url, options);
-    if (response.status !== 429) {
-      const clone = response.clone();
-      const maybeJson = await clone.json().catch(() => null);
-      if (response.status !== 500 || maybeJson?.error !== "Too Many Requests") return response;
+    let response;
+    try {
+      // Une Function Netlify doit répondre rapidement. Un délai de 25 s évite une requête
+      // bloquée indéfiniment si la plateforme coupe la Function en amont.
+      const timeoutController = new AbortController();
+      const timeout = setTimeout(() => timeoutController.abort(), 25_000);
+      const combinedSignal = options.signal;
+      if (combinedSignal?.aborted) throw new DOMException("Export annulé", "AbortError");
+      const abortForwarder = () => timeoutController.abort();
+      combinedSignal?.addEventListener("abort", abortForwarder, { once: true });
+
+      try {
+        response = await fetch(url, { ...options, signal: timeoutController.signal });
+      } finally {
+        clearTimeout(timeout);
+        combinedSignal?.removeEventListener("abort", abortForwarder);
+      }
+    } catch (error) {
+      if (options.signal?.aborted) throw new DOMException("Export annulé", "AbortError");
+      if (attempt === maxAttempts - 1) {
+        throw new Error(`${context} : la Function Netlify ne répond pas. Consultez ses logs.`);
+      }
+      const delay = retryDelay(attempt, 0);
+      const seconds = Math.ceil(delay / 1000);
+      progressLabel.textContent = "Réponse serveur indisponible — nouvelle tentative";
+      progressDetail.textContent = `${context} : reprise dans ${seconds} seconde(s).`;
+      await sleep(delay, options.signal);
+      continue;
     }
 
-    const body = await response.clone().json().catch(() => ({}));
+    const clone = response.clone();
+    const maybeJson = await clone.json().catch(() => null);
+    const isRateLimit = response.status === 429 || maybeJson?.error === "Too Many Requests";
+
+    if (!isRateLimit) return response;
+
     const headerSeconds = Number.parseInt(response.headers.get("retry-after") || "", 10);
-    const retryAfter = Number.isFinite(headerSeconds)
-      ? headerSeconds
-      : Number(body.retry_after || 0);
+    const bodySeconds = Number(maybeJson?.retry_after || 0);
+    const retryAfter = Number.isFinite(headerSeconds) ? headerSeconds : bodySeconds;
     const delay = retryDelay(attempt, retryAfter);
     const seconds = Math.ceil(delay / 1000);
-    progressLabel.textContent = "Limite Wahoo atteinte — export en pause";
+    progressLabel.textContent = "Limite Wahoo atteinte — pause automatique";
     progressDetail.textContent = `${context} : nouvelle tentative dans ${seconds} seconde(s) (${attempt + 1}/${maxAttempts}).`;
     await sleep(delay, options.signal);
   }
-  throw new Error(`Wahoo limite toujours les requêtes après plusieurs tentatives (${context}). Relancez l'export plus tard.`);
+
+  throw new Error(`Wahoo limite toujours les requêtes après plusieurs tentatives (${context}). Réessayez plus tard.`);
 }
 
 async function getWorkoutsPage(targetPage, targetPerPage, signal) {
