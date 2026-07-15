@@ -1,106 +1,80 @@
-# Wahoo FIT Exporter — V1
+# Wahoo FIT Exporter — V2 export en masse
 
-Cette V1 permet de :
+Cette version permet de :
 
 - connecter un compte Wahoo via OAuth 2.0 ;
-- conserver les jetons dans un cookie HttpOnly chiffré ;
-- renouveler automatiquement le jeton d'accès ;
-- afficher l'historique Wahoo avec pagination ;
-- se déconnecter.
+- afficher l'historique des activités ;
+- récupérer automatiquement toutes les pages de l'historique ;
+- télécharger le fichier FIT de chaque activité ;
+- assembler les fichiers dans une archive ZIP directement dans le navigateur ;
+- ignorer proprement les activités sans fichier FIT ;
+- annuler un export en cours.
 
-Elle ne télécharge pas encore les fichiers FIT : cette fonction arrivera en V2.
+## Mise à jour depuis la V1
 
-## 1. Créer l'application Wahoo
+Remplacez le contenu de votre dépôt GitHub par celui de cette archive, puis poussez les changements. Netlify redéploiera automatiquement le site.
 
-Dans le portail développeur Wahoo, créez une application web **confidentielle**.
+Vos variables d'environnement restent identiques :
 
-Configurez l'URL de redirection avec l'adresse définitive de votre site :
+```text
+WAHOO_CLIENT_ID
+WAHOO_CLIENT_SECRET
+WAHOO_REDIRECT_URI
+SESSION_SECRET
+```
+
+L'URL de redirection OAuth ne change pas :
 
 ```text
 https://VOTRE-SITE.netlify.app/api/callback
 ```
 
-Scopes demandés par l'application :
+## Utilisation
+
+1. Ouvrez le site Netlify.
+2. Connectez votre compte Wahoo si nécessaire.
+3. Cliquez sur **Télécharger tous les FIT**.
+4. Gardez l'onglet ouvert jusqu'à la création de l'archive.
+5. Le navigateur télécharge `wahoo-fit-export-AAAA-MM-JJ.zip`.
+
+Les fichiers sont nommés ainsi :
 
 ```text
-user_read workouts_read offline_data
+2026-07-15T08-30-00Z_Sortie-du-matin_123456.fit
 ```
 
-Notez le `Client ID` et le `Client Secret`.
+## Fonctionnement technique
 
-## 2. Déployer sur Netlify sans rien installer
+Pour chaque activité, la Function `/api/fit` :
 
-### Méthode recommandée : GitHub
+1. appelle le résumé Wahoo de l'activité ;
+2. récupère l'URL du FIT ;
+3. télécharge le fichier depuis le CDN Wahoo ;
+4. le renvoie au navigateur sans exposer le jeton OAuth.
 
-1. Décompressez ce projet.
-2. Créez un dépôt GitHub et importez tous les fichiers en conservant l'arborescence.
-3. Dans Netlify : **Add new project → Import an existing project → GitHub**.
-4. Choisissez le dépôt.
-5. Netlify détectera `netlify.toml`; aucun build command n'est nécessaire.
-6. Déployez une première fois afin d'obtenir l'URL du site.
+Le navigateur traite trois activités simultanément puis crée un ZIP non compressé. Le format FIT étant déjà compact, la compression apporterait généralement peu de gain tout en consommant davantage de mémoire et de processeur.
 
-### Méthode par glisser-déposer
+## Limites pratiques
 
-Le glisser-déposer simple de Netlify ne déploie généralement que les fichiers statiques. Comme cette application utilise des Netlify Functions, passez plutôt par un dépôt Git connecté à Netlify.
-
-## 3. Ajouter les variables d'environnement
-
-Dans Netlify :
-
-**Project configuration → Environment variables**
-
-Ajoutez :
-
-```text
-WAHOO_CLIENT_ID       votre Client ID Wahoo
-WAHOO_CLIENT_SECRET   votre Client Secret Wahoo
-WAHOO_REDIRECT_URI    https://VOTRE-SITE.netlify.app/api/callback
-SESSION_SECRET        une longue chaîne aléatoire d'au moins 32 caractères
-```
-
-Pour `SESSION_SECRET`, vous pouvez utiliser plusieurs mots et caractères aléatoires, par exemple une chaîne de 50 à 80 caractères. Ne la publiez jamais dans GitHub.
-
-Après l'ajout ou la modification des variables, relancez un déploiement Netlify.
-
-## 4. Mettre à jour Wahoo
-
-Vérifiez que l'URL de redirection enregistrée dans le portail Wahoo est **strictement identique** à `WAHOO_REDIRECT_URI`, protocole et chemin compris :
-
-```text
-https://VOTRE-SITE.netlify.app/api/callback
-```
-
-## 5. Tester
-
-1. Ouvrez l'URL Netlify.
-2. Cliquez sur **Se connecter à Wahoo**.
-3. Autorisez l'application.
-4. L'historique doit apparaître.
+- L'onglet doit rester ouvert pendant tout l'export.
+- Une archive contenant plusieurs centaines ou milliers d'activités peut utiliser beaucoup de mémoire dans le navigateur.
+- Une activité manuelle ou incomplètement synchronisée peut ne pas posséder de FIT ; elle sera ignorée.
+- Si une activité individuelle produit une erreur serveur, l'export s'arrête afin d'éviter de générer silencieusement une archive incomplète.
 
 ## Dépannage
 
-### « Variable d'environnement manquante »
+### Le bouton reste désactivé
 
-Une variable n'est pas configurée dans Netlify, ou le site n'a pas été redéployé après son ajout.
+Attendez la fin du chargement de la première page. Il est désactivé lorsque le compte ne contient aucune activité.
 
-### Erreur de redirect URI
+### Session expirée
 
-L'URL configurée dans Wahoo et la valeur `WAHOO_REDIRECT_URI` doivent être identiques.
+Reconnectez-vous à Wahoo, puis relancez l'export.
 
-### La connexion réussit mais les activités ne s'affichent pas
+### Erreur 404 pour certaines activités
 
-Vérifiez que les scopes `user_read` et `workouts_read` ont été autorisés. Wahoo indique que l'absence de `user_read` peut provoquer une réponse 403.
+Le comportement est normal lorsqu'aucun FIT n'est associé à l'activité. Ces activités sont comptées comme ignorées.
 
-## Sécurité
+### L'archive ne se télécharge pas
 
-- Le `Client Secret` reste dans les variables serveur Netlify.
-- Les jetons OAuth ne sont pas stockés dans `localStorage`.
-- Le cookie de session est `HttpOnly`, `Secure`, `SameSite=Lax` et chiffré avec AES-256-GCM.
-- Un paramètre OAuth `state` protège le callback contre les requêtes forgées.
-
-## Limites de la V1
-
-- aucun téléchargement FIT ;
-- les identifiants numériques de type d'activité ne sont pas encore convertis en libellés ;
-- aucune base de données ;
-- une seule session par navigateur.
+Vérifiez que votre navigateur n'empêche pas les téléchargements automatiques et que l'onglet dispose de suffisamment de mémoire.
