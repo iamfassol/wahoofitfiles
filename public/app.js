@@ -283,6 +283,22 @@ perPageSelect.addEventListener("change", () => {
 retryLoad.addEventListener("click", loadWorkouts);
 loadActivitiesButton.addEventListener("click", loadWorkouts);
 
+async function initializeSession() {
+  try {
+    // Cet appel vérifie uniquement le cookie de session sur Netlify.
+    // Il ne contacte pas Wahoo et ne consomme donc aucun quota Wahoo.
+    const response = await fetch("/api/session", {
+      headers: { accept: "application/json" },
+      cache: "no-store",
+    });
+    const data = await response.json().catch(() => ({}));
+    setAuthenticated(Boolean(data.authenticated));
+  } catch {
+    setAuthenticated(false);
+    showMessage("Impossible de vérifier la session. Rechargez la page.", "error");
+  }
+}
+
 const params = new URLSearchParams(location.search);
 if (params.get("error")) showMessage(params.get("error"), "error");
 if (params.get("connected")) {
@@ -290,4 +306,6 @@ if (params.get("connected")) {
   history.replaceState({}, "", "/");
 }
 
-// Aucun chargement automatique : évite de consommer le quota à chaque ouverture ou actualisation.
+initializeSession();
+
+// Aucun chargement automatique des activités : évite de consommer le quota Wahoo à chaque ouverture.

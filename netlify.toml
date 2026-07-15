@@ -16,6 +16,11 @@
   status = 200
 
 [[redirects]]
+  from = "/api/session"
+  to = "/.netlify/functions/session"
+  status = 200
+
+[[redirects]]
   from = "/api/workouts"
   to = "/.netlify/functions/workouts"
   status = 200
