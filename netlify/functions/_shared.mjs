@@ -152,3 +152,51 @@ export async function refreshSession(session) {
     expires_at: Date.now() + Number(data.expires_in || 7200) * 1000,
   };
 }
+
+
+function parseRetryAfter(response, body = {}) {
+  const raw = response.headers.get("retry-after");
+  if (raw) {
+    const seconds = Number.parseInt(raw, 10);
+    if (Number.isFinite(seconds)) return Math.max(1, seconds);
+    const date = Date.parse(raw);
+    if (!Number.isNaN(date)) return Math.max(1, Math.ceil((date - Date.now()) / 1000));
+  }
+  const bodySeconds = Number(body?.retry_after);
+  return Number.isFinite(bodySeconds) && bodySeconds > 0 ? bodySeconds : 10;
+}
+
+function wait(milliseconds) {
+  return new Promise((resolve) => setTimeout(resolve, milliseconds));
+}
+
+export async function wahooFetchWithRetry(url, options = {}, config = {}) {
+  const {
+    label = "Wahoo API",
+    maxAttempts = 6,
+    maxDelaySeconds = 60,
+  } = config;
+
+  let lastResponse = null;
+  let lastBody = null;
+
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    const response = await fetch(url, options);
+    const body = await response.clone().json().catch(() => null);
+    const rateLimited = response.status === 429 || body?.error === "Too Many Requests";
+
+    if (!rateLimited) return { response, body };
+
+    lastResponse = response;
+    lastBody = body;
+    const retryAfter = parseRetryAfter(response, body);
+    const exponential = Math.min(maxDelaySeconds, 5 * (2 ** attempt));
+    const delaySeconds = Math.max(retryAfter, exponential);
+
+    console.warn(`[${label}] rate limited; attempt=${attempt + 1}/${maxAttempts}; wait=${delaySeconds}s`);
+
+    if (attempt < maxAttempts - 1) await wait(delaySeconds * 1000);
+  }
+
+  return { response: lastResponse, body: lastBody };
+}

@@ -4,6 +4,7 @@ import {
   refreshSession,
   sessionCookie,
   tokenExpired,
+  wahooFetchWithRetry,
 } from "./_shared.mjs";
 
 function positiveInteger(value, fallback, max) {
@@ -12,13 +13,16 @@ function positiveInteger(value, fallback, max) {
   return Math.min(number, max);
 }
 
-function retryAfterSeconds(response) {
-  const raw = response.headers.get("retry-after");
-  if (!raw) return 10;
-  const seconds = Number.parseInt(raw, 10);
-  if (Number.isFinite(seconds)) return Math.max(1, seconds);
-  const date = Date.parse(raw);
-  return Number.isNaN(date) ? 10 : Math.max(1, Math.ceil((date - Date.now()) / 1000));
+function retryAfterSeconds(response, body = {}) {
+  const raw = response?.headers?.get("retry-after");
+  if (raw) {
+    const seconds = Number.parseInt(raw, 10);
+    if (Number.isFinite(seconds)) return Math.max(1, seconds);
+    const date = Date.parse(raw);
+    if (!Number.isNaN(date)) return Math.max(1, Math.ceil((date - Date.now()) / 1000));
+  }
+  const fromBody = Number(body?.retry_after);
+  return Number.isFinite(fromBody) && fromBody > 0 ? fromBody : 10;
 }
 
 export async function handler(event) {
@@ -43,22 +47,25 @@ export async function handler(event) {
 
     if (process.env.DEBUG === "true") console.log(`[workouts] GET ${url.pathname}${url.search}`);
 
-    const response = await fetch(url, {
-      headers: {
-        authorization: `Bearer ${session.access_token}`,
-        accept: "application/json",
+    const { response, body } = await wahooFetchWithRetry(
+      url,
+      {
+        headers: {
+          authorization: `Bearer ${session.access_token}`,
+          accept: "application/json",
+        },
       },
-    });
+      { label: `workouts page=${page}`, maxAttempts: 6, maxDelaySeconds: 60 },
+    );
 
-    const data = await response.json().catch(() => ({}));
+    const data = body || {};
     const headers = refreshed ? { "set-cookie": sessionCookie(session) } : {};
 
     if (response.status === 401 || response.status === 403) {
       return json(401, { error: "session_expired" }, headers);
     }
     if (response.status === 429 || data?.error === "Too Many Requests") {
-      const retryAfter = retryAfterSeconds(response);
-      if (process.env.DEBUG === "true") console.warn(`[workouts] rate limited; retry-after=${retryAfter}s`);
+      const retryAfter = retryAfterSeconds(response, data);
       return json(429, { error: "Too Many Requests", retry_after: retryAfter }, {
         ...headers,
         "retry-after": String(retryAfter),
