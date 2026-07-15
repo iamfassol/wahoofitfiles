@@ -1,4 +1,4 @@
-# Wahoo FIT Exporter 2.4 — téléchargement manuel
+# Wahoo FIT Exporter 2.5 — téléchargement manuel
 
 Cette version retire l'export massif. Chaque ligne d'activité contient un bouton **Télécharger le FIT**.
 
@@ -23,3 +23,12 @@ Cette version retire l'export massif. Chaque ligne d'activité contient un bouto
 - `WAHOO_REDIRECT_URI`
 - `SESSION_SECRET`
 - `DEBUG` (facultatif)
+
+
+## Changements 2.5
+
+- aucun appel Wahoo au chargement de la page ; cliquez sur « Charger les activités » ;
+- 100 activités par page par défaut ;
+- mise en cache de chaque page dans `sessionStorage` ;
+- transmission et affichage des en-têtes `X-RateLimit-*` reçus de Wahoo ;
+- téléchargement FIT via `GET /v1/workouts/:id`, qui inclut `workout_summary.file.url`.

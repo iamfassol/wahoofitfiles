@@ -12,6 +12,13 @@ function positiveInteger(value, fallback, max) {
   return Math.min(number, max);
 }
 
+function quotaHeaders(response) {
+  const names = ["x-ratelimit-limit", "x-ratelimit-remaining", "x-ratelimit-reset"];
+  return Object.fromEntries(
+    names.map((name) => [name, response.headers.get(name)]).filter(([, value]) => value != null),
+  );
+}
+
 function retryAfterSeconds(response, body = {}) {
   const raw = response?.headers?.get("retry-after");
   if (raw) {
@@ -55,7 +62,7 @@ export async function handler(event) {
       },
     });
     const data = await response.clone().json().catch(() => ({}));
-    const headers = refreshed ? { "set-cookie": sessionCookie(session) } : {};
+    const headers = { ...(refreshed ? { "set-cookie": sessionCookie(session) } : {}), ...quotaHeaders(response) };
 
     if (response.status === 401 || response.status === 403) {
       return json(401, { error: "session_expired" }, headers);

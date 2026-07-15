@@ -21,6 +21,13 @@ function safeFilename(value, fallback) {
   return cleaned || fallback;
 }
 
+function quotaHeaders(response) {
+  const names = ["x-ratelimit-limit", "x-ratelimit-remaining", "x-ratelimit-reset"];
+  return Object.fromEntries(
+    names.map((name) => [name, response.headers.get(name)]).filter(([, value]) => value != null),
+  );
+}
+
 function retryAfterSeconds(response) {
   const raw = response.headers.get("retry-after");
   if (!raw) return 10;
@@ -45,14 +52,14 @@ export async function handler(event) {
       session = await refreshSession(session);
       refreshed = true;
     }
-    const sessionHeaders = refreshed ? { "set-cookie": sessionCookie(session) } : {};
+    let sessionHeaders = refreshed ? { "set-cookie": sessionCookie(session) } : {};
 
     if (process.env.DEBUG === "true") console.log(`[fit] summary workout=${workoutId}`);
 
     // Pas de boucle d'attente dans la Function : Netlify pourrait la couper avant sa réponse.
     // Le navigateur reçoit immédiatement un 429 et attend hors de la Function.
     const summaryResponse = await fetch(
-      `https://api.wahooligan.com/v1/workouts/${workoutId}/workout_summary`,
+      `https://api.wahooligan.com/v1/workouts/${workoutId}`,
       {
         headers: {
           authorization: `Bearer ${session.access_token}`,
@@ -60,7 +67,9 @@ export async function handler(event) {
         },
       },
     );
-    const summary = await summaryResponse.clone().json().catch(() => ({}));
+    const workout = await summaryResponse.clone().json().catch(() => ({}));
+    const summary = workout?.workout_summary || {};
+    sessionHeaders = { ...sessionHeaders, ...quotaHeaders(summaryResponse) };
     if (summaryResponse.status === 401 || summaryResponse.status === 403) {
       return json(401, { error: "session_expired" }, sessionHeaders);
     }

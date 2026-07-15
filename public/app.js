@@ -12,6 +12,8 @@ const previous = document.querySelector("#previous");
 const next = document.querySelector("#next");
 const perPageSelect = document.querySelector("#per-page");
 const retryLoad = document.querySelector("#retry-load");
+const loadActivitiesButton = document.querySelector("#load-activities");
+const quota = document.querySelector("#quota");
 
 let page = 1;
 let perPage = Number(perPageSelect.value);
@@ -25,6 +27,18 @@ function showMessage(text, type = "info") {
   message.textContent = text;
   message.dataset.type = type;
   show(message);
+}
+
+
+function updateQuota(response) {
+  const limit = response.headers.get("x-ratelimit-limit");
+  const remaining = response.headers.get("x-ratelimit-remaining");
+  const reset = response.headers.get("x-ratelimit-reset");
+  const parts = [];
+  if (remaining) parts.push(`Requêtes restantes (jour, heure, 5 min) : ${remaining}`);
+  if (limit) parts.push(`Limites : ${limit}`);
+  if (reset && Number(reset) > 0) parts.push(`Réinitialisation dans ${reset} s`);
+  quota.textContent = parts.join(" · ");
 }
 
 function setAuthenticated(authenticated) {
@@ -102,6 +116,8 @@ async function downloadFit(workout, button, status) {
       { headers: { accept: "application/vnd.ant.fit,application/octet-stream" } },
     );
 
+    updateQuota(response);
+
     if (response.status === 401) {
       setAuthenticated(false);
       throw new Error("La session Wahoo a expiré. Reconnectez-vous.");
@@ -174,19 +190,32 @@ function renderRows(workouts) {
 }
 
 async function getWorkoutsPage(targetPage, targetPerPage) {
+  const cacheKey = `wahoo-workouts-${targetPage}-${targetPerPage}`;
+  const cached = sessionStorage.getItem(cacheKey);
+  if (cached) return JSON.parse(cached);
+
   const response = await fetch(`/api/workouts?page=${targetPage}&per_page=${targetPerPage}`, {
     headers: { accept: "application/json" },
   });
+  updateQuota(response);
   const data = await response.json().catch(() => ({}));
 
   if (response.status === 401) throw new Error("SESSION_EXPIRED");
   if (response.status === 429 || data.error === "Too Many Requests") {
-    const seconds = Number(data.retry_after || response.headers.get("retry-after") || 10);
-    const error = new Error(`Wahoo limite temporairement les requêtes. Attendez ${seconds} seconde(s), puis cliquez sur « Réessayer ».`);
+    const seconds = Number(
+      response.headers.get("x-ratelimit-reset") ||
+      data.retry_after ||
+      response.headers.get("retry-after") ||
+      10,
+    );
+    const error = new Error(
+      `Wahoo limite temporairement les requêtes. Attendez ${seconds} seconde(s), puis cliquez sur « Réessayer ».`,
+    );
     error.code = "RATE_LIMIT";
     throw error;
   }
   if (!response.ok) throw new Error(data.error || "Impossible de charger les activités.");
+  sessionStorage.setItem(cacheKey, JSON.stringify(data));
   return data;
 }
 
@@ -248,10 +277,11 @@ next.addEventListener("click", () => {
 perPageSelect.addEventListener("change", () => {
   perPage = Number(perPageSelect.value);
   page = 1;
-  loadWorkouts();
+  sessionStorage.clear();
 });
 
 retryLoad.addEventListener("click", loadWorkouts);
+loadActivitiesButton.addEventListener("click", loadWorkouts);
 
 const params = new URLSearchParams(location.search);
 if (params.get("error")) showMessage(params.get("error"), "error");
@@ -260,4 +290,4 @@ if (params.get("connected")) {
   history.replaceState({}, "", "/");
 }
 
-loadWorkouts();
+// Aucun chargement automatique : évite de consommer le quota à chaque ouverture ou actualisation.

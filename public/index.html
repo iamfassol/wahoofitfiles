@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Wahoo FIT Exporter 2.4 — téléchargement manuel</title>
+  <title>Wahoo FIT Exporter 2.5 — téléchargement manuel</title>
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
@@ -33,29 +33,31 @@
           <h2>Un FIT à la fois</h2>
           <p class="muted">Chaque bouton déclenche une seule demande de fichier. En cas de limite Wahoo, attendez le délai indiqué avant de recliquer.</p>
         </div>
+        <div id="quota" class="muted"></div>
       </section>
 
       <div class="toolbar panel">
         <div>
-          <strong id="count">Chargement…</strong>
+          <strong id="count">—</strong>
           <span class="muted">activités trouvées</span>
         </div>
         <div class="toolbar-actions">
+          <button id="load-activities" class="button primary" type="button">Charger les activités</button>
           <button id="retry-load" class="button secondary hidden" type="button">Réessayer</button>
           <label>
             Par page
             <select id="per-page">
               <option value="20">20</option>
-              <option value="30" selected>30</option>
+              <option value="30">30</option>
               <option value="50">50</option>
-              <option value="100">100</option>
+              <option value="100" selected>100</option>
             </select>
           </label>
         </div>
       </div>
 
       <section class="panel table-panel">
-        <div id="loading" class="loading">Chargement des activités…</div>
+        <div id="loading" class="loading hidden">Chargement des activités…</div>
         <div class="table-wrap">
           <table id="workouts-table" class="hidden">
             <thead>
