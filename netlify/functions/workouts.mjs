@@ -12,6 +12,15 @@ function positiveInteger(value, fallback, max) {
   return Math.min(number, max);
 }
 
+function retryAfterSeconds(response) {
+  const raw = response.headers.get("retry-after");
+  if (!raw) return 10;
+  const seconds = Number.parseInt(raw, 10);
+  if (Number.isFinite(seconds)) return Math.max(1, seconds);
+  const date = Date.parse(raw);
+  return Number.isNaN(date) ? 10 : Math.max(1, Math.ceil((date - Date.now()) / 1000));
+}
+
 export async function handler(event) {
   if (event.httpMethod !== "GET") return json(405, { error: "Méthode non autorisée." });
 
@@ -32,6 +41,8 @@ export async function handler(event) {
     url.searchParams.set("page", String(page));
     url.searchParams.set("per_page", String(perPage));
 
+    if (process.env.DEBUG === "true") console.log(`[workouts] GET ${url.pathname}${url.search}`);
+
     const response = await fetch(url, {
       headers: {
         authorization: `Bearer ${session.access_token}`,
@@ -40,16 +51,28 @@ export async function handler(event) {
     });
 
     const data = await response.json().catch(() => ({}));
+    const headers = refreshed ? { "set-cookie": sessionCookie(session) } : {};
+
     if (response.status === 401 || response.status === 403) {
-      return json(401, { error: "session_expired" });
+      return json(401, { error: "session_expired" }, headers);
+    }
+    if (response.status === 429 || data?.error === "Too Many Requests") {
+      const retryAfter = retryAfterSeconds(response);
+      if (process.env.DEBUG === "true") console.warn(`[workouts] rate limited; retry-after=${retryAfter}s`);
+      return json(429, { error: "Too Many Requests", retry_after: retryAfter }, {
+        ...headers,
+        "retry-after": String(retryAfter),
+      });
     }
     if (!response.ok) {
-      throw new Error(data?.error || `Erreur Wahoo (${response.status}).`);
+      return json(response.status >= 400 && response.status < 600 ? response.status : 502, {
+        error: data?.error || `Erreur Wahoo (${response.status}).`,
+      }, headers);
     }
 
-    const headers = refreshed ? { "set-cookie": sessionCookie(session) } : {};
     return json(200, data, headers);
   } catch (error) {
+    console.error("[workouts]", error);
     return json(500, { error: error.message || "Erreur interne." });
   }
 }

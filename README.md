@@ -1,80 +1,38 @@
-# Wahoo FIT Exporter — V2 export en masse
+# Wahoo FIT Exporter 2.1
 
-Cette version permet de :
+Correctif de l'export massif pour les comptes contenant plusieurs centaines d'activités.
 
-- connecter un compte Wahoo via OAuth 2.0 ;
-- afficher l'historique des activités ;
-- récupérer automatiquement toutes les pages de l'historique ;
-- télécharger le fichier FIT de chaque activité ;
-- assembler les fichiers dans une archive ZIP directement dans le navigateur ;
-- ignorer proprement les activités sans fichier FIT ;
-- annuler un export en cours.
+## Changements par rapport à la V2
 
-## Mise à jour depuis la V1
+- une seule requête de résumé Wahoo à la fois ;
+- pause volontaire de 1,5 seconde entre deux activités ;
+- gestion explicite de `429 Too Many Requests` ;
+- respect de l'en-tête `Retry-After` lorsqu'il est fourni ;
+- reprise avec délais progressifs jusqu'à 120 secondes ;
+- statut HTTP Wahoo conservé par les Functions au lieu de transformer un 429 en erreur 500 ;
+- archive partielle créée en cas d'annulation ou d'erreur après plusieurs téléchargements ;
+- fichier `rapport-export.txt` inclus dans le ZIP ;
+- logs Netlify optionnels avec `DEBUG=true`.
 
-Remplacez le contenu de votre dépôt GitHub par celui de cette archive, puis poussez les changements. Netlify redéploiera automatiquement le site.
+## Déploiement
 
-Vos variables d'environnement restent identiques :
+Remplacez les fichiers de la V2 dans votre dépôt GitHub par ceux de cette archive, puis poussez le commit. Netlify redéploiera automatiquement le site.
 
-```text
-WAHOO_CLIENT_ID
-WAHOO_CLIENT_SECRET
-WAHOO_REDIRECT_URI
-SESSION_SECRET
-```
+Les variables existantes restent inchangées :
 
-L'URL de redirection OAuth ne change pas :
+- `WAHOO_CLIENT_ID`
+- `WAHOO_CLIENT_SECRET`
+- `WAHOO_REDIRECT_URI`
+- `SESSION_SECRET`
 
-```text
-https://VOTRE-SITE.netlify.app/api/callback
-```
+Variable facultative :
 
-## Utilisation
+- `DEBUG=true` pour afficher dans les logs Netlify chaque appel à la liste des activités, chaque résumé demandé et chaque limitation de débit.
 
-1. Ouvrez le site Netlify.
-2. Connectez votre compte Wahoo si nécessaire.
-3. Cliquez sur **Télécharger tous les FIT**.
-4. Gardez l'onglet ouvert jusqu'à la création de l'archive.
-5. Le navigateur télécharge `wahoo-fit-export-AAAA-MM-JJ.zip`.
+## Durée prévisible
 
-Les fichiers sont nommés ainsi :
+L'export est volontairement lent. Pour 485 activités, la temporisation minimale représente environ 12 minutes, auxquelles peuvent s'ajouter les pauses imposées par Wahoo. Laisser l'onglet ouvert jusqu'à la création du ZIP.
 
-```text
-2026-07-15T08-30-00Z_Sortie-du-matin_123456.fit
-```
+## Pourquoi l'export reste piloté par le navigateur
 
-## Fonctionnement technique
-
-Pour chaque activité, la Function `/api/fit` :
-
-1. appelle le résumé Wahoo de l'activité ;
-2. récupère l'URL du FIT ;
-3. télécharge le fichier depuis le CDN Wahoo ;
-4. le renvoie au navigateur sans exposer le jeton OAuth.
-
-Le navigateur traite trois activités simultanément puis crée un ZIP non compressé. Le format FIT étant déjà compact, la compression apporterait généralement peu de gain tout en consommant davantage de mémoire et de processeur.
-
-## Limites pratiques
-
-- L'onglet doit rester ouvert pendant tout l'export.
-- Une archive contenant plusieurs centaines ou milliers d'activités peut utiliser beaucoup de mémoire dans le navigateur.
-- Une activité manuelle ou incomplètement synchronisée peut ne pas posséder de FIT ; elle sera ignorée.
-- Si une activité individuelle produit une erreur serveur, l'export s'arrête afin d'éviter de générer silencieusement une archive incomplète.
-
-## Dépannage
-
-### Le bouton reste désactivé
-
-Attendez la fin du chargement de la première page. Il est désactivé lorsque le compte ne contient aucune activité.
-
-### Session expirée
-
-Reconnectez-vous à Wahoo, puis relancez l'export.
-
-### Erreur 404 pour certaines activités
-
-Le comportement est normal lorsqu'aucun FIT n'est associé à l'activité. Ces activités sont comptées comme ignorées.
-
-### L'archive ne se télécharge pas
-
-Vérifiez que votre navigateur n'empêche pas les téléchargements automatiques et que l'onglet dispose de suffisamment de mémoire.
+Une Function Netlify unique qui téléchargerait plusieurs centaines de FIT puis renverrait un gros ZIP risquerait de dépasser les limites de durée, de mémoire ou de taille de réponse d'une fonction synchrone. La V2.1 utilise donc des Functions courtes et séquentielles, tandis que le navigateur assemble l'archive.

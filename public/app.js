@@ -101,12 +101,52 @@ function setAuthenticated(authenticated) {
   }
 }
 
-async function getWorkoutsPage(targetPage, targetPerPage, signal) {
-  const response = await fetch(`/api/workouts?page=${targetPage}&per_page=${targetPerPage}`, {
-    headers: { accept: "application/json" },
-    signal,
+function sleep(ms, signal) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(resolve, ms);
+    signal?.addEventListener("abort", () => {
+      clearTimeout(timer);
+      reject(new DOMException("Export annulé", "AbortError"));
+    }, { once: true });
   });
-  const data = await response.json();
+}
+
+function retryDelay(attempt, retryAfterSeconds = 0) {
+  const backoff = [5, 10, 20, 30, 45, 60, 90, 120];
+  return Math.max(retryAfterSeconds, backoff[Math.min(attempt, backoff.length - 1)]) * 1000;
+}
+
+async function fetchWithRateLimit(url, options = {}, context = "requête") {
+  const maxAttempts = 9;
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    const response = await fetch(url, options);
+    if (response.status !== 429) {
+      const clone = response.clone();
+      const maybeJson = await clone.json().catch(() => null);
+      if (response.status !== 500 || maybeJson?.error !== "Too Many Requests") return response;
+    }
+
+    const body = await response.clone().json().catch(() => ({}));
+    const headerSeconds = Number.parseInt(response.headers.get("retry-after") || "", 10);
+    const retryAfter = Number.isFinite(headerSeconds)
+      ? headerSeconds
+      : Number(body.retry_after || 0);
+    const delay = retryDelay(attempt, retryAfter);
+    const seconds = Math.ceil(delay / 1000);
+    progressLabel.textContent = "Limite Wahoo atteinte — export en pause";
+    progressDetail.textContent = `${context} : nouvelle tentative dans ${seconds} seconde(s) (${attempt + 1}/${maxAttempts}).`;
+    await sleep(delay, options.signal);
+  }
+  throw new Error(`Wahoo limite toujours les requêtes après plusieurs tentatives (${context}). Relancez l'export plus tard.`);
+}
+
+async function getWorkoutsPage(targetPage, targetPerPage, signal) {
+  const response = await fetchWithRateLimit(
+    `/api/workouts?page=${targetPage}&per_page=${targetPerPage}`,
+    { headers: { accept: "application/json" }, signal },
+    `page ${targetPage} de l'historique`,
+  );
+  const data = await response.json().catch(() => ({}));
   if (response.status === 401) throw new Error("SESSION_EXPIRED");
   if (!response.ok) throw new Error(data.error || "Impossible de charger les activités.");
   return data;
@@ -254,6 +294,7 @@ async function fetchAllWorkouts(signal) {
   progressBar.value = all.length;
 
   for (let current = 2; current <= pages; current += 1) {
+    await sleep(1500, signal);
     const data = await getWorkoutsPage(current, batchSize, signal);
     all.push(...(Array.isArray(data.workouts) ? data.workouts : []));
     progressCount.textContent = `${Math.min(all.length, expected)} / ${expected}`;
@@ -264,42 +305,44 @@ async function fetchAllWorkouts(signal) {
 
 async function fetchFit(workout, signal) {
   const base = fitBaseName(workout);
-  const response = await fetch(`/api/fit?id=${encodeURIComponent(workout.id)}&filename=${encodeURIComponent(base)}`, {
-    headers: { accept: "application/vnd.ant.fit,application/octet-stream" },
-    signal,
-  });
-  if (response.status === 404) return null;
+  const response = await fetchWithRateLimit(
+    `/api/fit?id=${encodeURIComponent(workout.id)}&filename=${encodeURIComponent(base)}`,
+    { headers: { accept: "application/vnd.ant.fit,application/octet-stream" }, signal },
+    workout.name || `activité ${workout.id}`,
+  );
+  if (response.status === 404) return { status: "unavailable", workout };
   if (response.status === 401) throw new Error("SESSION_EXPIRED");
   if (!response.ok) {
     const data = await response.json().catch(() => ({}));
-    throw new Error(data.error || `Erreur lors du téléchargement de l'activité ${workout.id}.`);
+    return { status: "error", workout, error: data.error || `HTTP ${response.status}` };
   }
   return {
-    name: `${base}.fit`,
-    data: new Uint8Array(await response.arrayBuffer()),
-    date: workout.starts ? new Date(workout.starts) : new Date(),
+    status: "ok",
+    workout,
+    file: {
+      name: `${base}.fit`,
+      data: new Uint8Array(await response.arrayBuffer()),
+      date: workout.starts ? new Date(workout.starts) : new Date(),
+    },
   };
 }
 
-async function runPool(items, concurrency, worker, onProgress, signal) {
-  let cursor = 0;
-  let done = 0;
-  const results = new Array(items.length);
-
-  async function runner() {
-    while (true) {
-      if (signal.aborted) throw new DOMException("Export annulé", "AbortError");
-      const index = cursor;
-      cursor += 1;
-      if (index >= items.length) return;
-      results[index] = await worker(items[index], signal);
-      done += 1;
-      onProgress(done, items.length, items[index]);
-    }
-  }
-
-  await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, () => runner()));
-  return results;
+function errorsFile(errors, unavailable) {
+  const lines = [
+    "Wahoo FIT Exporter — rapport d'export",
+    `Date : ${new Date().toISOString()}`,
+    "",
+    `Erreurs techniques : ${errors.length}`,
+    `FIT indisponibles : ${unavailable.length}`,
+    "",
+  ];
+  for (const item of errors) lines.push(`ERREUR | activité ${item.workout.id} | ${item.workout.name || "sans nom"} | ${item.error}`);
+  for (const item of unavailable) lines.push(`SANS FIT | activité ${item.workout.id} | ${item.workout.name || "sans nom"}`);
+  return {
+    name: "rapport-export.txt",
+    data: new TextEncoder().encode(lines.join("\n")),
+    date: new Date(),
+  };
 }
 
 async function startExport() {
@@ -310,51 +353,71 @@ async function startExport() {
   show(exportProgress);
   hide(message);
   progressBar.value = 0;
-  progressDetail.textContent = "Cette opération peut prendre plusieurs minutes.";
+  progressDetail.textContent = "Une seule requête Wahoo est envoyée à la fois. L'export peut durer plusieurs minutes.";
+
+  const files = [];
+  const errors = [];
+  const unavailable = [];
 
   try {
     const workouts = await fetchAllWorkouts(signal);
     if (!workouts.length) throw new Error("Aucune activité à exporter.");
 
-    progressLabel.textContent = "Téléchargement des fichiers FIT…";
+    progressLabel.textContent = "Téléchargement séquentiel des fichiers FIT…";
     progressBar.max = workouts.length;
     progressBar.value = 0;
     progressCount.textContent = `0 / ${workouts.length}`;
 
-    const downloaded = await runPool(
-      workouts,
-      3,
-      fetchFit,
-      (done, max, workout) => {
-        progressBar.value = done;
-        progressCount.textContent = `${done} / ${max}`;
-        progressDetail.textContent = workout.name || `Activité ${workout.id}`;
-      },
-      signal,
-    );
+    for (let index = 0; index < workouts.length; index += 1) {
+      if (signal.aborted) throw new DOMException("Export annulé", "AbortError");
+      const workout = workouts[index];
+      progressLabel.textContent = "Téléchargement séquentiel des fichiers FIT…";
+      progressDetail.textContent = workout.name || `Activité ${workout.id}`;
 
-    const files = downloaded.filter(Boolean);
-    const skipped = workouts.length - files.length;
-    if (!files.length) throw new Error("Aucun fichier FIT n'est disponible dans cet historique.");
+      const result = await fetchFit(workout, signal);
+      if (result.status === "ok") files.push(result.file);
+      else if (result.status === "unavailable") unavailable.push(result);
+      else errors.push(result);
 
+      progressBar.value = index + 1;
+      progressCount.textContent = `${index + 1} / ${workouts.length}`;
+
+      // L'appel au résumé d'activité consomme le quota Wahoo : temporisation volontaire.
+      if (index < workouts.length - 1) await sleep(1500, signal);
+    }
+
+    if (!files.length) throw new Error("Aucun fichier FIT n'a pu être téléchargé.");
+
+    files.push(errorsFile(errors, unavailable));
     progressLabel.textContent = "Création de l'archive ZIP…";
-    progressDetail.textContent = `${files.length} fichier(s) à assembler.`;
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    progressDetail.textContent = `${files.length - 1} FIT à assembler.`;
+    await sleep(50, signal);
 
     const zip = buildZip(files);
     const stamp = new Date().toISOString().slice(0, 10);
     downloadBlob(zip, `wahoo-fit-export-${stamp}.zip`);
     progressLabel.textContent = "Export terminé";
-    progressDetail.textContent = `${files.length} FIT exporté(s)${skipped ? `, ${skipped} activité(s) sans FIT ignorée(s)` : ""}.`;
-    showMessage(`Archive créée : ${files.length} fichier(s) FIT${skipped ? ` ; ${skipped} activité(s) ignorée(s)` : ""}.`, "success");
+    progressDetail.textContent = `${files.length - 1} FIT exporté(s), ${unavailable.length} sans FIT, ${errors.length} erreur(s).`;
+    showMessage(`Archive créée : ${files.length - 1} FIT. Rapport inclus dans le ZIP.`, errors.length ? "info" : "success");
   } catch (error) {
     if (error.name === "AbortError") {
-      showMessage("Export annulé.", "info");
+      if (files.length) {
+        files.push(errorsFile(errors, unavailable));
+        downloadBlob(buildZip(files), `wahoo-fit-export-partiel-${new Date().toISOString().slice(0, 10)}.zip`);
+        showMessage(`Export annulé : archive partielle créée avec ${files.length - 1} FIT.`, "info");
+      } else {
+        showMessage("Export annulé.", "info");
+      }
       progressLabel.textContent = "Export annulé";
     } else if (error.message === "SESSION_EXPIRED") {
       setAuthenticated(false);
       showMessage("La session Wahoo a expiré. Reconnectez-vous.", "error");
     } else {
+      if (files.length) {
+        errors.push({ workout: { id: "—", name: "arrêt global" }, error: error.message });
+        files.push(errorsFile(errors, unavailable));
+        downloadBlob(buildZip(files), `wahoo-fit-export-partiel-${new Date().toISOString().slice(0, 10)}.zip`);
+      }
       showMessage(error.message, "error");
       progressLabel.textContent = "Échec de l'export";
     }
