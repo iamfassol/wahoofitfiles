@@ -40,3 +40,15 @@ tbody tr:last-child td { border-bottom: 0; }
   .hero #session-actions .button { width: 100%; }
   th, td { padding: 14px; }
 }
+.export-panel { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 24px; margin-bottom: 16px; }
+.export-panel h2 { margin: 0 0 8px; font-size: 1.55rem; }
+.export-panel p { margin-bottom: 0; }
+.export-actions { display: flex; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
+.progress-block { grid-column: 1 / -1; padding-top: 18px; border-top: 1px solid #ecece7; }
+.progress-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 10px; }
+progress { width: 100%; height: 14px; accent-color: #fc4c02; }
+@media (max-width: 650px) {
+  .export-panel { grid-template-columns: 1fr; }
+  .export-actions { justify-content: stretch; }
+  .export-actions .button { width: 100%; }
+}

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Wahoo FIT Exporter — V1</title>
+  <title>Wahoo FIT Exporter — export en masse</title>
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
@@ -12,7 +12,7 @@
       <div>
         <p class="eyebrow">Wahoo Toolbox</p>
         <h1>Mes activités Wahoo</h1>
-        <p class="subtitle">V1 — connexion sécurisée et consultation de l'historique.</p>
+        <p class="subtitle">Téléchargez toutes vos activités FIT dans une archive ZIP.</p>
       </div>
       <div id="session-actions"></div>
     </header>
@@ -27,6 +27,26 @@
     </section>
 
     <section id="logged-in" class="hidden">
+      <section class="panel export-panel">
+        <div>
+          <p class="eyebrow">Export complet</p>
+          <h2>Tous les fichiers FIT</h2>
+          <p class="muted">Laissez cette page ouverte pendant l'export. Les activités sans fichier FIT seront ignorées et signalées à la fin.</p>
+        </div>
+        <div class="export-actions">
+          <button id="export-all" class="button primary" disabled>Télécharger tous les FIT</button>
+          <button id="cancel-export" class="button secondary hidden">Annuler</button>
+        </div>
+        <div id="export-progress" class="progress-block hidden" aria-live="polite">
+          <div class="progress-head">
+            <strong id="progress-label">Préparation…</strong>
+            <span id="progress-count">0 / 0</span>
+          </div>
+          <progress id="progress-bar" max="100" value="0"></progress>
+          <p id="progress-detail" class="fineprint"></p>
+        </div>
+      </section>
+
       <div class="toolbar panel">
         <div>
           <strong id="count">Chargement…</strong>
